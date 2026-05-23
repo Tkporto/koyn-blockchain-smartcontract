@@ -1,0 +1,22 @@
+# Dependências
+node_modules/
+
+# Variáveis de ambiente — NUNCA commitar com valores reais
+.env
+
+# Artefatos gerados pelo Hardhat (recompilados com `npx hardhat compile`)
+artifacts/
+cache/
+typechain-types/
+
+# Arquivos internos do projeto (Claude, Obsidian, notas)
+CLAUDE.md
+Dashboard.md
+docs/
+scripts/init-claude.sh
+scripts/setup-new-project.sh
+test-contract.js
+
+# OS
+.DS_Store
+Thumbs.db
