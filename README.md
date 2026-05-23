@@ -139,7 +139,7 @@ koyn-blockchain/
 
 | Camada | Repositório |
 |---|---|
-| **Smart Contract (este)** | github.com/kleyton-dev/koyn-blockchain |
+| **Smart Contract (este)** | https://github.com/Tkporto/koyn-blockchain-smartcontract |
 | **Backend Flask** | https://github.com/agoecking/TCCBackend |
 | **Frontend React** | *(privado)* |
 
