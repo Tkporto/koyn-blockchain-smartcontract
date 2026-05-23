@@ -141,7 +141,7 @@ koyn-blockchain/
 |---|---|
 | **Smart Contract (este)** | https://github.com/Tkporto/koyn-blockchain-smartcontract |
 | **Backend Flask** | https://github.com/agoecking/TCCBackend |
-| **Frontend React** | *(privado)* |
+| **Frontend React** | https://github.com/felipetsuchiya/bilheteria-front |
 
 ---
 
