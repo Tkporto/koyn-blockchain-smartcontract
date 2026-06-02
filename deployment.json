@@ -1,6 +1,8 @@
 {
-  "address": "0x8757cde93797e8cE0543e2fCa23714D231d9c86D",
+  "address": "0x998B81b2DA9677e84B892d0A02Aa2c4238676CD6",
   "network": "sepolia",
-  "deployedAt": "2026-04-28T16:43:49.369Z",
-  "deployer": "0x56Ce16895cc00Db034151E940EbFd5Bb5013d1C1"
+  "deployedAt": "2026-06-02T19:20:00.664Z",
+  "deployer": "0x56Ce16895cc00Db034151E940EbFd5Bb5013d1C1",
+  "platformWallet": "0x56Ce16895cc00Db034151E940EbFd5Bb5013d1C1",
+  "platformFeeBps": 200
 }

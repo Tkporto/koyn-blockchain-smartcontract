@@ -17,7 +17,7 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
         uint256 soldTickets;      // ingressos vendidos
         uint256 maxResalePrice;   // teto de revenda em wei (0 = sem limite)
         uint256 royaltyBps;       // royalty do organizador na revenda (ex: 1000 = 10%)
-        address organizer;        // carteira que recebe royalties e pode validar
+        address organizer;        // carteira da organização — recebe pagamentos e royalties
         bool    active;           // evento aberto para vendas
     }
 
@@ -32,6 +32,10 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
     uint256 private _nextTokenId;
     uint256 private _nextEventId;
 
+    // Taxa da plataforma Koyn cobrada em cada venda primária
+    address public platformWallet;   // carteira que recebe a taxa da plataforma
+    uint256 public platformFeeBps;   // taxa em basis points (200 = 2%)
+
     mapping(uint256 => Event)          public events;
     mapping(uint256 => uint256)        public ticketEvent;   // tokenId → eventId
     mapping(uint256 => ResaleListing)  public resaleListings;
@@ -42,31 +46,66 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
     event TicketMinted(uint256 indexed tokenId, uint256 indexed eventId, address buyer);
     event TicketListed(uint256 indexed tokenId, address seller, uint256 price);
     event TicketSold(uint256 indexed tokenId, address from, address to, uint256 price);
+    event PlatformFeeUpdated(uint256 newFeeBps);
 
     // ─── Construtor ────────────────────────────────────────────────────────────
 
-    constructor() ERC721("KoynTicket", "KOYN") Ownable(msg.sender) {}
+    /**
+     * @param _platformWallet Carteira da plataforma Koyn (recebe taxa de cada venda)
+     * @param _platformFeeBps Taxa da plataforma em basis points (ex: 200 = 2%)
+     */
+    constructor(address _platformWallet, uint256 _platformFeeBps)
+        ERC721("KoynTicket", "KOYN")
+        Ownable(msg.sender)
+    {
+        require(_platformWallet != address(0), "Carteira da plataforma invalida");
+        require(_platformFeeBps <= 1000,       "Taxa maxima da plataforma: 10%");
+        platformWallet  = _platformWallet;
+        platformFeeBps  = _platformFeeBps;
+    }
+
+    // ─── Administração da plataforma ───────────────────────────────────────────
+
+    /**
+     * @notice Atualiza a taxa da plataforma. Apenas o owner do contrato pode alterar.
+     */
+    function setPlatformFee(uint256 newFeeBps) external onlyOwner {
+        require(newFeeBps <= 1000, "Taxa maxima da plataforma: 10%");
+        platformFeeBps = newFeeBps;
+        emit PlatformFeeUpdated(newFeeBps);
+    }
+
+    /**
+     * @notice Atualiza a carteira da plataforma. Apenas o owner pode alterar.
+     */
+    function setPlatformWallet(address newWallet) external onlyOwner {
+        require(newWallet != address(0), "Carteira invalida");
+        platformWallet = newWallet;
+    }
 
     // ─── Funções do organizador ────────────────────────────────────────────────
 
     /**
-     * @notice Cria um novo evento. Qualquer endereço pode ser organizador.
+     * @notice Cria um novo evento. O backend passa a carteira real da organização.
      * @param name           Nome do evento
      * @param ticketPrice    Preço em wei por ingresso
      * @param maxTickets     Capacidade máxima
      * @param maxResalePrice Teto de revenda em wei (0 = sem limite)
      * @param royaltyBps     Percentual de royalty em basis points (1000 = 10%)
+     * @param organizer      Carteira da organização — recebe pagamentos e royalties
      */
     function createEvent(
         string  memory name,
         uint256 ticketPrice,
         uint256 maxTickets,
         uint256 maxResalePrice,
-        uint256 royaltyBps
+        uint256 royaltyBps,
+        address organizer
     ) external returns (uint256) {
         require(bytes(name).length > 0,   "Nome invalido");
         require(maxTickets > 0,           "Capacidade invalida");
         require(royaltyBps <= 5000,       "Royalty maximo: 50%");
+        require(organizer != address(0),  "Carteira do organizador invalida");
 
         uint256 eventId = _nextEventId++;
         events[eventId] = Event({
@@ -76,19 +115,22 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
             soldTickets:    0,
             maxResalePrice: maxResalePrice,
             royaltyBps:     royaltyBps,
-            organizer:      msg.sender,
+            organizer:      organizer,
             active:         true
         });
 
-        emit EventCreated(eventId, name, msg.sender);
+        emit EventCreated(eventId, name, organizer);
         return eventId;
     }
 
     /**
-     * @notice Encerra as vendas de um evento.
+     * @notice Encerra as vendas de um evento. Pode ser chamado pelo organizador ou pelo owner.
      */
     function deactivateEvent(uint256 eventId) external {
-        require(events[eventId].organizer == msg.sender, "Apenas o organizador");
+        require(
+            events[eventId].organizer == msg.sender || owner() == msg.sender,
+            "Apenas o organizador ou owner"
+        );
         events[eventId].active = false;
     }
 
@@ -96,8 +138,10 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
 
     /**
      * @notice Compra um ingresso e faz o mint do NFT ERC-721 direto para o comprador.
+     *         O valor é dividido: platformFeeBps% vai para a plataforma Koyn,
+     *         o restante vai para o organizador do evento.
      * @param eventId  ID do evento
-     * @param tokenURI URI dos metadados do ingresso (IPFS ou JSON off-chain)
+     * @param tokenURI URI dos metadados do ingresso
      */
     function mintTicket(uint256 eventId, string memory tokenURI)
         external
@@ -117,9 +161,17 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
         _setTokenURI(tokenId, tokenURI);
         ticketEvent[tokenId] = eventId;
 
-        // Repassa o pagamento ao organizador
-        (bool sent, ) = ev.organizer.call{value: msg.value}("");
-        require(sent, "Pagamento falhou");
+        // Divide o pagamento entre plataforma e organizador
+        uint256 platformFee   = (msg.value * platformFeeBps) / 10000;
+        uint256 organizerPays = msg.value - platformFee;
+
+        if (platformFee > 0) {
+            (bool sentPlatform, ) = platformWallet.call{value: platformFee}("");
+            require(sentPlatform, "Pagamento da plataforma falhou");
+        }
+
+        (bool sentOrg, ) = ev.organizer.call{value: organizerPays}("");
+        require(sentOrg, "Pagamento ao organizador falhou");
 
         emit TicketMinted(tokenId, eventId, msg.sender);
         return tokenId;
@@ -129,8 +181,6 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
 
     /**
      * @notice Coloca o ingresso à venda no mercado de revenda.
-     * @param tokenId ID do token
-     * @param price   Preço de revenda em wei
      */
     function listForResale(uint256 tokenId, uint256 price) external {
         require(ownerOf(tokenId) == msg.sender, "Nao e o dono");
@@ -162,7 +212,6 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
     /**
      * @notice Compra um ingresso no mercado de revenda.
      *         Royalty vai automaticamente ao organizador do evento.
-     * @param tokenId ID do token a comprar
      */
     function buyResaleTicket(uint256 tokenId)
         external
@@ -173,15 +222,15 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
         require(listing.active,               "Nao esta a venda");
         require(msg.value >= listing.price,   "Valor insuficiente");
 
-        uint256 eventId  = ticketEvent[tokenId];
-        Event storage ev = events[eventId];
+        uint256 eventId   = ticketEvent[tokenId];
+        Event storage ev  = events[eventId];
 
-        address seller   = listing.seller;
+        address seller    = listing.seller;
         uint256 salePrice = listing.price;
 
         listing.active = false;
 
-        // Calcula royalty
+        // Calcula royalty do organizador
         uint256 royalty    = (salePrice * ev.royaltyBps) / 10000;
         uint256 sellerPays = salePrice - royalty;
 
@@ -208,13 +257,7 @@ contract KoynTicket is ERC721URIStorage, Ownable, ReentrancyGuard {
         emit TicketSold(tokenId, seller, msg.sender, salePrice);
     }
 
-    // ─── Validação na entrada do evento ───────────────────────────────────────
-
     // ─── Bloqueio de transferências diretas ───────────────────────────────────
-    //
-    // Impede que alguém transfira o NFT fora do contrato (ex: direto pelo
-    // MetaMask ou OpenSea), contornando o teto de preço e o royalty.
-    // A única forma de mover o ingresso é via buyResaleTicket.
 
     function transferFrom(address, address, uint256) public pure override(ERC721, IERC721) {
         revert("Use buyResaleTicket para transferir ingressos");

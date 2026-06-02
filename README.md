@@ -13,10 +13,12 @@ Sistema de ingressos para eventos baseado em NFTs (ERC-721) na rede Ethereum Sep
 
 | | |
 |---|---|
-| **Endereço** | `0x8757cde93797e8cE0543e2fCa23714D231d9c86D` |
+| **Endereço** | `0x998B81b2DA9677e84B892d0A02Aa2c4238676CD6` |
 | **Rede** | Ethereum Sepolia (testnet) |
-| **Etherscan** | https://sepolia.etherscan.io/address/0x8757cde93797e8cE0543e2fCa23714D231d9c86D |
-| **Deploy** | 2026-04-28 |
+| **Etherscan** | https://sepolia.etherscan.io/address/0x998B81b2DA9677e84B892d0A02Aa2c4238676CD6 |
+| **Deploy** | 2026-06-02 |
+| **platformWallet** | `0x56Ce16895cc00Db034151E940EbFd5Bb5013d1C1` (carteira da plataforma Koyn) |
+| **platformFeeBps** | `200` (2% por ingresso vendido) |
 
 ---
 
